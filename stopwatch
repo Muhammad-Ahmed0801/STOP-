@@ -1,0 +1,178 @@
+import React, { useEffect, useRef, useState } from "react";
+
+// Single-file React stopwatch component (Tailwind CSS classes used)
+// Features: Start, Stop (toggle), Reset, keyboard Space to toggle
+
+export default function StopwatchApp() {
+  const [running, setRunning] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0); // total elapsed while not running
+  const startRef = useRef<number | null>(null); // timestamp when started (performance.now())
+  const rafRef = useRef<number | null>(null);
+
+  // Start the stopwatch
+  function start() {
+    if (running) return;
+    startRef.current = performance.now();
+    setRunning(true);
+  }
+
+  // Stop the stopwatch (pause)
+  function stop() {
+    if (!running) return;
+    // capture elapsed since last start
+    if (startRef.current != null) {
+      const diff = performance.now() - startRef.current;
+      setElapsedMs((prev) => prev + diff);
+    }
+    startRef.current = null;
+    setRunning(false);
+  }
+
+  // Reset to zero
+  function reset() {
+    startRef.current = null;
+    setElapsedMs(0);
+    setRunning(false);
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+  }
+
+  // Format milliseconds into MM:SS.CS (centiseconds)
+  function formatTime(ms: number) {
+    const totalCentis = Math.floor(ms / 10);
+    const centis = totalCentis % 100;
+    const totalSeconds = Math.floor(totalCentis / 100);
+    const seconds = totalSeconds % 60;
+    const minutes = Math.floor(totalSeconds / 60);
+    const mm = String(minutes).padStart(2, "0");
+    const ss = String(seconds).padStart(2, "0");
+    const cs = String(centis).padStart(2, "0");
+    return `${mm}:${ss}.${cs}`;
+  }
+
+  // Animation loop to update the displayed time while running
+  useEffect(() => {
+    function loop() {
+      if (startRef.current != null) {
+        const now = performance.now();
+        const currentElapsed = elapsedMs + (now - startRef.current);
+        // update display by setting a transient state — use a setter that doesn't reset base elapsed
+        // we can use setDisplayed but to keep file simple, we'll call setElapsedMs temporarily via a ref-like pattern
+        // Instead, keep a separate state for display.
+      }
+      rafRef.current = requestAnimationFrame(loop);
+    }
+
+    if (running && rafRef.current == null) {
+      rafRef.current = requestAnimationFrame(loop);
+    }
+
+    if (!running && rafRef.current != null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    return () => {
+      if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    };
+  }, [running, elapsedMs]);
+
+  // We'll keep a displayedMs value derived from elapsedMs + (now - startRef) to render accurately
+  const [, forceRerender] = useState(0);
+  useEffect(() => {
+    let frame: number | null = null;
+    function tick() {
+      // force a quick rerender to update the visible timer while running
+      forceRerender((n) => n + 1);
+      frame = requestAnimationFrame(tick);
+    }
+    if (running) frame = requestAnimationFrame(tick);
+    return () => {
+      if (frame != null) cancelAnimationFrame(frame);
+    };
+  }, [running]);
+
+  function getDisplayedMs() {
+    if (running && startRef.current != null) {
+      return elapsedMs + (performance.now() - startRef.current);
+    }
+    return elapsedMs;
+  }
+
+  // Keyboard support: Space toggles start/stop, R resets
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.code === "Space") {
+        e.preventDefault();
+        setRunning((r) => {
+          if (r) {
+            // currently running -> stop
+            if (startRef.current != null) {
+              const diff = performance.now() - startRef.current;
+              setElapsedMs((prev) => prev + diff);
+            }
+            startRef.current = null;
+            return false;
+          } else {
+            // currently stopped -> start
+            startRef.current = performance.now();
+            return true;
+          }
+        });
+      } else if (e.key.toLowerCase() === "r") {
+        reset();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const displayedMs = getDisplayedMs();
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-lg p-6">
+        <h1 className="text-2xl font-semibold mb-4 text-center">Stopwatch</h1>
+
+        <div className="flex items-center justify-center mb-6">
+          <div
+            role="timer"
+            aria-live="polite"
+            className="text-4xl font-mono tracking-wide bg-slate-100 rounded-xl px-6 py-4 shadow-inner"
+          >
+            {formatTime(displayedMs)}
+          </div>
+        </div>
+
+        <div className="flex gap-3 justify-center">
+          <button
+            onClick={() => {
+              if (running) stop();
+              else start();
+            }}
+            className={`px-5 py-2 rounded-xl shadow-md font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-400 transition-transform active:scale-95 ${
+              running ? "bg-red-500 text-white" : "bg-green-500 text-white"
+            }`}
+            aria-pressed={running}
+            aria-label={running ? "Stop stopwatch" : "Start stopwatch"}
+          >
+            {running ? "Stop" : "Start"}
+          </button>
+
+          <button
+            onClick={reset}
+            className="px-4 py-2 rounded-xl bg-gray-100 shadow-inner font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-400"
+            aria-label="Reset stopwatch"
+          >
+            Reset
+          </button>
+        </div>
+
+        <p className="mt-4 text-sm text-center text-gray-500">
+          Tip: press <kbd className="bg-slate-200 px-2 rounded">Space</kbd> to start/stop, <kbd className="bg-slate-200 px-2 rounded">R</kbd> to reset.
+        </p>
+      </div>
+    </div>
+  );
+}
